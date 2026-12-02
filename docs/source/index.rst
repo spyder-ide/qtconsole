@@ -45,6 +45,10 @@ navigation. This is not yet configurable.
    point in a multi-line block, you can force its execution (without having to
    go to the bottom) with :kbd:`Shift-Enter`.
 
+To reuse earlier input, put the cursor on a line of earlier code or select
+text before the current prompt. Press :kbd:`Enter` to append the text to the
+current prompt for editing.
+
 
 Inline graphics
 ===============
