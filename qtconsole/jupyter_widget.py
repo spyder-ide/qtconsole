@@ -236,6 +236,7 @@ class JupyterWidget(IPythonWidget):
                 self._insert_html(cursor, prompt)
             else:
                 self._insert_html(cursor, cont_prompt)
+            self._mark_input_block(cursor)
             self._insert_plain_text(cursor, line + '\n')
 
         # Update current prompt number
@@ -400,6 +401,7 @@ class JupyterWidget(IPythonWidget):
         if block.isValid() and block.text():
 
             # Remove the old prompt and insert a new prompt.
+            is_historical_input = block.userState() >= 0
             cursor = QtGui.QTextCursor(block)
             cursor.movePosition(QtGui.QTextCursor.Right,
                                 QtGui.QTextCursor.KeepAnchor,
@@ -407,6 +409,8 @@ class JupyterWidget(IPythonWidget):
             prompt = self._make_in_prompt(new_prompt_number)
             self._prompt = self._insert_html_fetching_plain_text(
                 cursor, prompt)
+            if is_historical_input:
+                self._mark_input_block(cursor)
 
             # When the HTML is inserted, Qt blows away the syntax
             # highlighting for the line, so we need to rehighlight it.

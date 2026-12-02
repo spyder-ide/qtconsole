@@ -16,6 +16,7 @@ from .bracket_matcher import BracketMatcher
 from .call_tip_widget import CallTipWidget
 from .history_console_widget import HistoryConsoleWidget
 from .pygments_highlighter import PygmentsHighlighter
+from .qstringhelpers import qstring_length
 from .util import import_item
 
 
@@ -276,6 +277,73 @@ class FrontendWidget(HistoryConsoleWidget, BaseFrontendMixin):
         else:
             self.log.debug("frontend widget : unknown copy target")
 
+    @staticmethod
+    def _mark_input_block(cursor):
+        # New text blocks have state -1. Input blocks store the Qt offset
+        # from the beginning of the block to the first character of code.
+        block = cursor.block()
+        block.setUserState(cursor.position() - block.position())
+
+    def do_execute(self, source, complete, indent):
+        if complete:
+            prompt = self._get_prompt_cursor()
+            self._mark_input_block(prompt)
+            continuation_width = qstring_length(self._continuation_prompt)
+            block = prompt.block().next()
+            while block.isValid():
+                block.setUserState(continuation_width)
+                block = block.next()
+
+        super().do_execute(source, complete, indent)
+
+    def _historical_selection_text(self, selection):
+        start = selection.selectionStart()
+        end = selection.selectionEnd()
+        block = selection.document().findBlock(start)
+        cursor = QtGui.QTextCursor(selection)
+        lines = []
+
+        while block.isValid() and block.position() < end:
+            block_start = block.position()
+            line_start = max(start, block_start + max(block.userState(), 0))
+            line_end = min(end, block_start + block.length() - 1)
+            line = ""
+            if line_start < line_end:
+                cursor.setPosition(line_start)
+                cursor.setPosition(line_end, QtGui.QTextCursor.KeepAnchor)
+                line = cursor.selection().toPlainText()
+            lines.append(line)
+            block = block.next()
+
+        return '\n'.join(lines)
+
+    def _recall_historical_input(self):
+        """Insert old input into the active prompt without executing it."""
+        if self._executing or self._reading or self._control.isReadOnly():
+            return False
+        selection = self._control.textCursor()
+        prompt_start = self._get_prompt_cursor().block().position()
+        if (selection.selectionStart() >= prompt_start or
+                selection.selectionEnd() > prompt_start):
+            return False
+
+        if not selection.hasSelection():
+            if selection.block().userState() < 0:
+                return False
+            selection.movePosition(QtGui.QTextCursor.StartOfBlock)
+            selection.movePosition(QtGui.QTextCursor.EndOfBlock,
+                                   QtGui.QTextCursor.KeepAnchor)
+
+        text = self._historical_selection_text(selection)
+        if not text:
+            return False
+
+        self._cancel_completion()
+        cursor = self._get_end_cursor()
+        self._insert_plain_text_into_buffer(cursor, text)
+        self._control.setTextCursor(cursor)
+        return True
+
     #---------------------------------------------------------------------------
     # 'ConsoleWidget' abstract interface
     #---------------------------------------------------------------------------
@@ -348,7 +416,13 @@ class FrontendWidget(HistoryConsoleWidget, BaseFrontendMixin):
         """ Reimplemented for execution interruption and smart backspace.
         """
         key = event.key()
-        if self._control_key_down(event.modifiers(), include_command=False):
+        modifiers = event.modifiers()
+        if (key in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter) and
+                modifiers in (QtCore.Qt.NoModifier, QtCore.Qt.KeypadModifier) and
+                self._recall_historical_input()):
+            return True
+
+        if self._control_key_down(modifiers, include_command=False):
 
             if key == QtCore.Qt.Key_C and self._executing:
                 # If text is selected, the user probably wants to copy it.
