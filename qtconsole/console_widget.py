@@ -1030,16 +1030,23 @@ class ConsoleWidget(MetaQObjectHasTraits('NewBase', (LoggingConfigurable, superQ
         """
         # Determine where to insert the content.
         cursor = self._insert_text_cursor
+        input_boundary = None
         if before_prompt and (self._reading or not self._executing):
             self._flush_pending_stream()
 
-            # Jump to before prompt, if there is one
-            if cursor.position() >= self._append_before_prompt_pos \
-                    and self._append_before_prompt_pos != self._get_end_pos():
-                cursor.setPosition(self._append_before_prompt_pos)
+            before_prompt_pos = self._append_before_prompt_pos
+            if self._reading and not self._prompt:
+                # An empty prompt has no characters to anchor the input to.
+                before_prompt_pos = self._prompt_pos
+                input_boundary = QtGui.QTextCursor(cursor)
+                input_boundary.setPosition(before_prompt_pos)
 
-                # If we're appending on the same line as the prompt, use insert mode.
-                # If so, the character at self._append_before_prompt_pos will not be a newline
+            # Jump to before prompt, if there is one
+            if cursor.position() >= before_prompt_pos \
+                    and before_prompt_pos != self._get_end_pos():
+                cursor.setPosition(before_prompt_pos)
+
+                # Use insert mode when appending on the same line as the prompt.
                 cursor.movePosition(QtGui.QTextCursor.Right,
                                     QtGui.QTextCursor.KeepAnchor)
                 if cursor.selection().toPlainText() != '\n':
@@ -1058,6 +1065,9 @@ class ConsoleWidget(MetaQObjectHasTraits('NewBase', (LoggingConfigurable, superQ
 
         # Perform the insertion.
         result = insert(cursor, input, *args, **kwargs)
+        if input_boundary is not None:
+            # This cursor tracks insertions even when the output cursor moves.
+            self._prompt_cursor.setPosition(max(0, input_boundary.position() - 1))
 
         # Remove insert mode tag
         if hasattr(cursor, '_insert_mode'):
@@ -2146,7 +2156,10 @@ class ConsoleWidget(MetaQObjectHasTraits('NewBase', (LoggingConfigurable, superQ
         # case input prompt is active.
         buffer_size = self._control.document().maximumBlockCount()
 
-        if (self._executing and not flush and
+        # During input(), insertion before the prompt must use this cursor's
+        # current insert mode rather than a later, independent flush.
+        buffer_output = self._executing and not self._reading
+        if (buffer_output and not flush and
                 self._pending_text_flush_interval.isActive() and
                 cursor.position() == self._insert_text_cursor.position()):
             # Queue the text to insert in case it is being inserted at end
@@ -2156,7 +2169,7 @@ class ConsoleWidget(MetaQObjectHasTraits('NewBase', (LoggingConfigurable, superQ
                     self._pending_insert_text, buffer_size)
             return
 
-        if self._executing and not self._pending_text_flush_interval.isActive():
+        if buffer_output and not self._pending_text_flush_interval.isActive():
             self._pending_text_flush_interval.start()
 
         # Clip the text to last `buffer_size` lines.
@@ -2245,7 +2258,10 @@ class ConsoleWidget(MetaQObjectHasTraits('NewBase', (LoggingConfigurable, superQ
                                 QtGui.QTextCursor.MoveAnchor)
 
                     elif act.action == 'newline':
-                        if (
+                        if self._reading and getattr(cursor, '_insert_mode', False):
+                            # Keep the prompt and the pending input after the newline.
+                            cursor.insertText("\n")
+                        elif (
                             cursor.block() != cursor.document().lastBlock()
                             and not cursor.document()
                             .toPlainText()
