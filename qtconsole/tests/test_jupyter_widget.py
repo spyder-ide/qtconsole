@@ -3,7 +3,7 @@ import sys
 
 import pytest
 from qtpy import QT6
-from qtpy import QtWidgets, QtGui
+from qtpy import QtCore, QtGui, QtTest, QtWidgets
 
 from qtconsole.jupyter_widget import JupyterWidget
 
@@ -93,6 +93,38 @@ class TestJupyterWidget(unittest.TestCase):
             )
         
             self.assertEqual(document.toHtml(), html)
+
+    def test_stream_during_input(self):
+        for kind in ('plain', 'rich'):
+            for prompt in ('', 'Value> '):
+                with self.subTest(kind=kind, prompt=prompt):
+                    widget = JupyterWidget(kind=kind)
+                    try:
+                        widget._append_plain_text('Input requested\n')
+                        widget._executing = True
+                        replies = []
+                        widget._readline(prompt, callback=replies.append)
+
+                        control = widget._control
+                        if kind == 'rich':
+                            QtTest.QTest.keyClicks(control, 'fruit-')
+                        widget.append_stream('Background output\n')
+                        widget.append_stream('Split ')
+                        widget.append_stream('output\n')
+                        widget._flush_pending_stream()
+                        QtTest.QTest.keyClicks(
+                            control, 'pastry' if kind == 'rich' else 'fruit-pastry')
+                        QtTest.QTest.keyClick(control, QtCore.Qt.Key_Return)
+
+                        self.assertEqual(replies, ['fruit-pastry'])
+                        self.assertIn(
+                            f'Background output\nSplit output\n{prompt}fruit-pastry',
+                            control.toPlainText())
+                    finally:
+                        widget.close()
+                        widget.deleteLater()
+                        QtCore.QCoreApplication.sendPostedEvents(
+                            widget, QtCore.QEvent.DeferredDelete)
 
     def test_copy_paste_prompt(self):
         """Test copy/paste removes partial and full prompts."""
