@@ -1033,6 +1033,9 @@ class ConsoleWidget(MetaQObjectHasTraits('NewBase', (LoggingConfigurable, superQ
         input_boundary = None
         if before_prompt and (self._reading or not self._executing):
             self._flush_pending_stream()
+            if self._reading and insert == self._insert_plain_text:
+                # A later flush would lose the insertion mode for this output.
+                kwargs['flush'] = True
 
             before_prompt_pos = self._append_before_prompt_pos
             if self._reading and not self._prompt:
@@ -2156,10 +2159,7 @@ class ConsoleWidget(MetaQObjectHasTraits('NewBase', (LoggingConfigurable, superQ
         # case input prompt is active.
         buffer_size = self._control.document().maximumBlockCount()
 
-        # During input(), insertion before the prompt must use this cursor's
-        # current insert mode rather than a later, independent flush.
-        buffer_output = self._executing and not self._reading
-        if (buffer_output and not flush and
+        if (self._executing and not flush and
                 self._pending_text_flush_interval.isActive() and
                 cursor.position() == self._insert_text_cursor.position()):
             # Queue the text to insert in case it is being inserted at end
@@ -2169,7 +2169,7 @@ class ConsoleWidget(MetaQObjectHasTraits('NewBase', (LoggingConfigurable, superQ
                     self._pending_insert_text, buffer_size)
             return
 
-        if buffer_output and not self._pending_text_flush_interval.isActive():
+        if self._executing and not self._pending_text_flush_interval.isActive():
             self._pending_text_flush_interval.start()
 
         # Clip the text to last `buffer_size` lines.
