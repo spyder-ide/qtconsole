@@ -210,7 +210,7 @@ class RichJupyterWidget(RichIPythonWidget):
         This is the only mode supported by qtconsole
         """
         basic_envs = ['math', 'displaymath']
-        starable_envs = ['equation', 'eqnarray' 'multline', 'gather', 'align',
+        starable_envs = ['equation', 'eqnarray', 'multline', 'gather', 'align',
                          'flalign', 'alignat']
         star_envs = [env + '*' for env in starable_envs]
         envs = basic_envs + starable_envs + star_envs
